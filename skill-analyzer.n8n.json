@@ -1,0 +1,1331 @@
+{
+  "name": "Skill Analyzer (Quest 1)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Stage 1: Trigger\nSources: remote job boards, Devpost hackathons, Gmail job alerts (LinkedIn, Drushim...), your Telegram inbox. Weekly schedule, or Telegram: send a link / pasted post to save it, or /report to run now.",
+        "width": 1900,
+        "height": 980,
+        "color": 7
+      },
+      "id": "2784c1cb-86cc-5902-9d78-3c32a0e057e6",
+      "name": "Note: Stage 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Stage 2: The Brain (Claude)\nAI 1 classifies every posting and extracts skills. Code counts the market. AI 2 compares with the CV, picks 2-3 gaps, builds a mini syllabus and scores every opportunity, learning from what you Applied to or Skipped before.",
+        "width": 900,
+        "height": 500,
+        "color": 4
+      },
+      "id": "41100d07-5ee2-57e1-8d9e-67205b782d6c",
+      "name": "Note: Stage 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1880,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Stage 3: Action\nNotion: skills board (To learn / In progress / Done) and opportunities board. Telegram: weekly focus report. Tracker: fills Applied on, marks Ghosted after 21 days.",
+        "width": 1000,
+        "height": 1400,
+        "color": 6
+      },
+      "id": "33163d27-90fe-55a8-a79c-105c7d4811c2",
+      "name": "Note: Stage 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2820,
+        -560
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                0
+              ],
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "9672d2a6-6b94-5f3e-8077-9ee8120dc663",
+      "name": "Every Sunday 09:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "2e95666f-b1c9-5eb4-922d-a2035ddba650",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        260
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account"
+        }
+      },
+      "webhookId": "75fb74b3-5695-55fa-b2fd-8fc7dca45e97"
+    },
+    {
+      "parameters": {
+        "jsCode": "// =====================================================================\n//  CONFIG & CV  -  the only node you need to edit\n// =====================================================================\n// 1) Paste your CV as plain text between the backticks.\nconst CV = `\nPASTE YOUR CV TEXT HERE\n`;\n\nconst config = {\n  // Claude model. claude-haiku-5-5 is the cheapest (well under 1 cent per run).\n  // For deeper analysis use claude-sonnet-5-5 or claude-opus-5-5.\n  model: 'claude-haiku-5-5',\n\n  // Your Telegram chat id (send /start to @userinfobot to get it).\n  telegramChatId: 'YOUR_TELEGRAM_CHAT_ID',\n\n  // Notion database ids (the 32-character id in each database's URL).\n  notion: {\n    skillsDb: 'SKILLS_DATABASE_ID',\n    opportunitiesDb: 'OPPORTUNITIES_DATABASE_ID',\n    inboxDb: 'INBOX_DATABASE_ID',\n  },\n\n  // A job post is kept only if its title or text contains one of these (lower-case).\n  // Leave the list empty to keep every post.\n  roleKeywords: ['junior', 'entry', 'graduate', 'python', 'javascript', 'typescript', 'react', 'node', 'full stack', 'fullstack', 'backend', 'ai', 'machine learning', 'data'],\n\n  // Gmail label your job-alert emails get (LinkedIn, Drushim, AllJobs, Glassdoor...).\n  gmailLabel: 'job-alerts',\n  maxAlertEmails: 6,\n\n  // An application with Status \"Applied\" and no reply for this many days becomes \"Ghosted\".\n  ghostAfterDays: 21,\n\n  // How many postings of each kind go to the AI per run.\n  maxJobs: 10,\n  maxHackathons: 8,\n  maxInbox: 15,\n\n  // Only postings published in the last N days.\n  daysBack: 8,\n\n  // Opportunities scoring below this match % are not saved to Notion.\n  minMatchToSave: 40,\n\n  // What you are aiming for, in one line. Helps the AI judge fit.\n  target: 'Junior / entry-level software developer role (AI, full stack or backend), remote or in Israel',\n};\n\nreturn [{ json: { cv: CV.trim(), ...config, runAt: new Date().toISOString() } }];\n"
+      },
+      "id": "4d80d37f-335d-5d71-9a82-e50b515a4c05",
+      "name": "Config & CV",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Decides what this run is: a full analysis (schedule or /report),\n// or a Telegram message to save into the inbox.\nconst cfg = $('Config & CV').first().json;\n\nlet msg = null;\ntry { msg = $('Telegram Trigger').first().json.message; } catch (e) { msg = null; }\n\n// Started by the schedule (or by hand in the editor): run the analysis.\nif (!msg) return [{ json: { route: 'report', trigger: 'schedule' } }];\n\nconst chatId = String(msg.chat?.id ?? '');\nconst ownChat = String(cfg.telegramChatId || '');\n// Ignore messages from anyone except you (once your chat id is set).\nif (ownChat && !ownChat.startsWith('YOUR') && chatId !== ownChat) return [];\n\nconst text = String(msg.text || msg.caption || '').trim();\nif (!text) return [];\n\nif (/^\\/report\\b/i.test(text)) return [{ json: { route: 'report', trigger: 'telegram', chatId } }];\n\nif (/^\\/(start|help)\\b/i.test(text)) {\n  return [{ json: { route: 'help', chatId, reply:\n    'Hi! I am your Skill Analyzer.\\n\\n' +\n    '- Send me a link to a job, bootcamp, hackathon or freelance gig, or paste its text, and I will save it.\\n' +\n    '- Every Sunday I scan job boards and hackathons, compare everything to your CV and send your weekly focus report.\\n' +\n    '- Send /report to run the analysis now.' } }];\n}\n\n// Find a link: plain URL in the text, or a hidden link (forwarded posts).\nlet url = (text.match(/https?:\\/\\/[^\\s<>\"]+/) || [''])[0];\nif (!url) {\n  const ent = [...(msg.entities || []), ...(msg.caption_entities || [])].find(e => e.type === 'text_link');\n  if (ent) url = ent.url;\n}\nconst note = url ? text.replace(url, '').trim() : '';\n\nreturn [{ json: { route: url ? 'link' : 'text', chatId, url, text, note } }];\n"
+      },
+      "id": "966b2faa-615a-5c90-821e-a6f5691f48f1",
+      "name": "Route message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 4,
+        "output": "={{ ['report','link','text','help'].indexOf($json.route) }}"
+      },
+      "id": "daaae4f5-e82a-5e63-9fac-d94bcd697131",
+      "name": "Route",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        680,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://weworkremotely.com/categories/remote-programming-jobs.rss",
+        "options": {}
+      },
+      "id": "723c3e67-5c69-50ad-acb4-c8564dd0ab07",
+      "name": "We Work Remotely RSS",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        920,
+        0
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "https://remoteok.com/api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "skill-analyzer/1.0 (personal job-search automation)"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "fc7f3700-724d-5dca-a96d-32c913036a7a",
+      "name": "Remote OK API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1140,
+        0
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "https://devpost.com/api/hackathons?status[]=upcoming&status[]=open&order_by=deadline",
+        "options": {}
+      },
+      "id": "bfea01cc-dd5b-5465-880e-09af959f16cd",
+      "name": "Devpost hackathons",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1360,
+        0
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.notion.com/v1/databases/{{ $('Config & CV').first().json.notion.inboxDb }}/query",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filter: { property: 'Status', select: { equals: 'New' } }, page_size: 50 }) }}"
+      },
+      "id": "c327c3fa-334d-516b-bd05-7169b659e499",
+      "name": "Get Telegram inbox",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1580,
+        0
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "",
+          "name": "Notion account"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.notion.com/v1/databases/{{ $('Config & CV').first().json.notion.opportunitiesDb }}/query",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filter: { or: [ { property: 'Status', select: { equals: 'Applied' } }, { property: 'Status', select: { equals: 'Interviewing' } }, { property: 'Status', select: { equals: 'Offer' } }, { property: 'Status', select: { equals: 'Rejected' } }, { property: 'Status', select: { equals: 'Ghosted' } }, { property: 'Status', select: { equals: 'Skipped' } } ] }, sorts: [ { timestamp: 'last_edited_time', direction: 'descending' } ], page_size: 40 }) }}"
+      },
+      "id": "90372837-65c3-5b01-835b-bf45c3c2b366",
+      "name": "Get my past decisions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1580,
+        -200
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "",
+          "name": "Notion account"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Collects everything fetched this run into one clean list,\n// filters it, removes duplicates and builds the first AI request.\nconst cfg = $('Config & CV').first().json;\n\nconst strip = (h = '') => String(h)\n  .replace(/<script[\\s\\S]*?<\\/script>|<style[\\s\\S]*?<\\/style>/gi, ' ')\n  .replace(/<[^>]+>/g, ' ')\n  .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')\n  .replace(/&#39;|&#x27;/g, \"'\").replace(/&quot;/g, '\"')\n  .replace(/\\s+/g, ' ').trim();\n\n// Read a source node's output; a failed or skipped source just gives nothing.\nconst safe = (name) => {\n  try { return $(name).all().map(i => i.json).filter(j => j && !j.error); }\n  catch (e) { return []; }\n};\n\nconst cutoff = Date.now() - cfg.daysBack * 864e5;\nconst recent = (d) => !d || isNaN(Date.parse(d)) || Date.parse(d) >= cutoff;\nconst keywords = (cfg.roleKeywords || []).map(k => k.toLowerCase());\nconst matches = (t) => keywords.length === 0 || keywords.some(k => String(t).toLowerCase().includes(k));\nconst MAXTEXT = 1500;\n\n// --- Remote jobs: We Work Remotely (RSS) ---\nconst jobs = [];\nfor (const j of safe('We Work Remotely RSS')) {\n  if (!j.link || !recent(j.isoDate || j.pubDate)) continue;\n  const title = j.title || '';\n  const text = strip(j.content || j['content:encoded'] || j.contentSnippet || '');\n  if (!matches(title + ' ' + text)) continue;\n  jobs.push({ source: 'WeWorkRemotely', hint: 'remote job', title, org: (title.split(':')[0] || '').trim(), url: j.link, text: text.slice(0, MAXTEXT) });\n}\n\n// --- Remote jobs: Remote OK (JSON API) ---\nfor (const j of safe('Remote OK API')) {\n  if (!j.position || !j.url || !recent(j.date)) continue;\n  const text = strip(j.description || '') + (Array.isArray(j.tags) && j.tags.length ? ' Tags: ' + j.tags.join(', ') : '');\n  if (!matches(j.position + ' ' + text)) continue;\n  jobs.push({ source: 'RemoteOK', hint: 'remote job', title: j.position, org: j.company || '', url: j.url, text: text.slice(0, MAXTEXT) });\n}\n\n// --- Hackathons: Devpost ---\nconst hacks = [];\nfor (const r of safe('Devpost hackathons')) {\n  for (const h of (r.hackathons || [])) {\n    if (!h.url) continue;\n    hacks.push({\n      source: 'Devpost', hint: 'hackathon', title: h.title || '', org: h.organization_name || '', url: h.url,\n      text: [\n        `Dates: ${h.submission_period_dates || ''}`,\n        `Time left: ${h.time_left_to_submission || ''}`,\n        `Location: ${(h.displayed_location && h.displayed_location.location) || ''}`,\n        `Themes: ${(h.themes || []).map(t => t.name).join(', ')}`,\n        `Prize: ${strip(h.prize_amount || '')}`,\n        `Status: ${h.open_state || ''}`,\n      ].join('. '),\n    });\n  }\n}\n\n// --- Things you sent on Telegram (Notion inbox, status New) ---\nconst plain = (p) => ((p && (p.title || p.rich_text)) || []).map(t => t.plain_text).join('');\nconst inbox = [];\nfor (const r of safe('Get Telegram inbox')) {\n  for (const p of (r.results || [])) {\n    const pr = p.properties || {};\n    inbox.push({ source: 'Telegram', hint: 'sent by you: could be a job, bootcamp, hackathon or freelance gig', pageId: p.id, title: plain(pr.Name) || 'Untitled', org: '', url: (pr.Link && pr.Link.url) || '', text: plain(pr.Text).slice(0, 3000) });\n  }\n}\n\n// --- Job-alert emails from Gmail (LinkedIn, Drushim, AllJobs...) ---\n// Links are kept next to their text so the AI can give every job its own link.\nconst emailText = (html, text) => html\n  ? strip(String(html).replace(/<a\\b[^>]*href=[\"']([^\"']+)[\"'][^>]*>([\\s\\S]*?)<\\/a>/gi, (m, href, t) => {\n      const label = strip(t);\n      return label ? ` ${label} [${href.slice(0, 250)}] ` : ' ';\n    }))\n  : String(text || '');\nconst alerts = [];\nfor (const m of safe('Gmail job alerts')) {\n  if (!m.html && !m.text) continue;\n  alerts.push({\n    source: 'Email alert', key: 'mail:' + (m.id || m.messageId || m.subject),\n    hint: 'job-alert email: it usually lists SEVERAL jobs. Return each job as its own item with its own link.',\n    title: m.subject || 'Job alert', org: (m.from && m.from.text) || '', url: '',\n    text: emailText(m.html, m.text).slice(0, 6000),\n  });\n}\n\n// --- De-duplicate and cap ---\nconst seen = new Set();\nconst uniq = (list) => list.filter(x => {\n  const key = (x.key || x.url || x.title).toLowerCase().replace(/[?#].*$/, '').replace(/\\/$/, '');\n  if (seen.has(key)) return false;\n  seen.add(key);\n  return true;\n});\nconst all = [\n  ...uniq(inbox).slice(0, cfg.maxInbox),\n  ...uniq(alerts).slice(0, cfg.maxAlertEmails),\n  ...uniq(jobs).slice(0, cfg.maxJobs),\n  ...uniq(hacks).slice(0, cfg.maxHackathons),\n].map((x, i) => ({ id: 'p' + (i + 1), ...x }));\n\nif (all.length === 0) {\n  throw new Error('No postings found this run. Check the sources, widen roleKeywords, or send some links on Telegram.');\n}\n\n// --- First AI call: classify every posting and extract its skills ---\nconst system = `You are a precise tech-recruiting analyst. You receive a batch of postings: jobs, remote jobs, freelance gigs, hackathons, bootcamps and other programs.\n\nFor EACH posting return one item. Exception: a job-alert email that lists several jobs gives one item PER JOB, all with the email's id.\nFields:\n- id: the id you were given.\n- url: the link of this specific job, copied exactly from the text (the [link] after its title), or \"\" if there is none.\n- type: one of job (employment, on-site or hybrid), remote_job (fully remote employment), freelance (contract, gig or project work), hackathon, bootcamp (course, bootcamp, fellowship, accelerator or training program), other.\n- title and org: short and clean.\n- deadline: application or submission deadline as YYYY-MM-DD if the text states one, else \"\".\n- location: city/country, \"Remote\", or \"\" if unknown.\n- seniority: intern, junior, mid, senior, any, or n/a (for hackathons and bootcamps).\n- skills: the concrete technical skills and tools it asks for or teaches, at most 12, most important first.\n\nRules for skills:\n- Use canonical names: \"JavaScript\" not \"JS\", \"PostgreSQL\" not \"Postgres\", \"Node.js\", \"React\", \"Docker\", \"Kubernetes\", \"AWS\", \"REST APIs\", \"Git\", \"CI/CD\", \"LLM APIs\", \"RAG\", \"Prompt engineering\".\n- Skip vague items such as \"programming\", \"problem solving\", \"computer science degree\", \"fast learner\".\n- Only list what the text actually says. Never invent skills.`;\n\nconst user = 'Postings (JSON):\\n' + JSON.stringify(all.map(({ id, source, hint, title, org, url, text }) => ({ id, source, hint, title, org, url, text })));\n\nconst schema = {\n  type: 'object',\n  additionalProperties: false,\n  required: ['items'],\n  properties: {\n    items: {\n      type: 'array',\n      items: {\n        type: 'object',\n        additionalProperties: false,\n        required: ['id', 'url', 'type', 'title', 'org', 'deadline', 'location', 'seniority', 'skills'],\n        properties: {\n          id: { type: 'string' },\n          url: { type: 'string' },\n          type: { type: 'string', enum: ['job', 'remote_job', 'freelance', 'hackathon', 'bootcamp', 'other'] },\n          title: { type: 'string' },\n          org: { type: 'string' },\n          deadline: { type: 'string' },\n          location: { type: 'string' },\n          seniority: { type: 'string', enum: ['intern', 'junior', 'mid', 'senior', 'any', 'n/a'] },\n          skills: { type: 'array', items: { type: 'string' } },\n        },\n      },\n    },\n  },\n};\n\nreturn [{ json: {\n  postings: all,\n  counts: { jobs: jobs.length, alerts: alerts.length, hackathons: hacks.length, inbox: inbox.length, sent: all.length },\n  requestBody: {\n    model: cfg.model,\n    max_tokens: 16000,\n    system,\n    messages: [{ role: 'user', content: user }],\n    output_config: { format: { type: 'json_schema', schema } },\n  },\n} }];\n"
+      },
+      "id": "644d6716-ea4e-5d0d-bb1b-675d47a14469",
+      "name": "Collect & clean postings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        0
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "limit": 15,
+        "simple": false,
+        "filters": {
+          "q": "=label:{{ $('Config & CV').first().json.gmailLabel }} newer_than:{{ $('Config & CV').first().json.daysBack }}d"
+        },
+        "options": {}
+      },
+      "id": "1bb87142-bdcf-5075-ada6-301709687adb",
+      "name": "Gmail job alerts",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1360,
+        -200
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (compatible; skill-analyzer/1.0)"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 20000
+        }
+      },
+      "id": "d216ee2c-4986-56f2-84a9-523da8c7a33e",
+      "name": "Fetch page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        920,
+        300
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds the Notion page for a link or pasted text you sent on Telegram.\nconst cfg = $('Config & CV').first().json;\nconst r = $('Route message').first().json;\n\nconst strip = (h = '') => String(h)\n  .replace(/<script[\\s\\S]*?<\\/script>|<style[\\s\\S]*?<\\/style>|<noscript[\\s\\S]*?<\\/noscript>/gi, ' ')\n  .replace(/<[^>]+>/g, ' ')\n  .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')\n  .replace(/&#39;|&#x27;/g, \"'\").replace(/&quot;/g, '\"')\n  .replace(/\\s+/g, ' ').trim();\n\nlet title = '';\nlet body = '';\nif (r.route === 'link') {\n  const html = String($input.first().json.data || '');\n  title = strip((html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i) || [])[1] || '');\n  const desc = (html.match(/<meta[^>]+(?:property|name)=[\"'](?:og:)?description[\"'][^>]*content=[\"']([^\"']*)/i) || [])[1] || '';\n  body = [r.note, strip(desc), strip(html)].filter(Boolean).join('\\n');\n  if (!title) title = r.url;\n} else {\n  title = r.text.split('\\n')[0];\n  body = r.text;\n}\ntitle = title.slice(0, 150);\nbody = body.slice(0, 6000);\n\n// Notion allows 2000 characters per text block.\nconst chunks = [];\nfor (let i = 0; i < body.length; i += 2000) chunks.push({ text: { content: body.slice(i, i + 2000) } });\n\nconst today = new Date().toISOString().slice(0, 10);\nreturn [{ json: {\n  chatId: r.chatId,\n  title,\n  reply: '✅ Saved to your inbox: ' + (title || 'Untitled') +\n    '\\nIt will be analyzed in the next weekly run, or send /report to run it now.' +\n    (r.route === 'link' && body.length < 300 ? '\\n\\n⚠️ I could only read a little of that page (sites like LinkedIn hide posts from bots). Paste the post text too for a better analysis.' : ''),\n  notionBody: {\n    parent: { database_id: cfg.notion.inboxDb },\n    properties: {\n      Name: { title: [{ text: { content: title || 'Untitled' } }] },\n      Link: { url: r.url || null },\n      Text: { rich_text: chunks },\n      Status: { select: { name: 'New' } },\n      Added: { date: { start: today } },\n    },\n  },\n} }];\n"
+      },
+      "id": "c7acbc8b-6d4f-59e2-b226-a19264d9c945",
+      "name": "Prepare inbox page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1140,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/pages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.notionBody) }}"
+      },
+      "id": "4e60e247-9571-5b91-8acf-b0b9b21ca6d5",
+      "name": "Save to Notion inbox",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1360,
+        400
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Prepare inbox page').first().json.chatId }}",
+        "text": "={{ $('Prepare inbox page').first().json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "32d34899-fe93-5e6d-b591-7a9fdb90aaf9",
+      "name": "Reply: saved",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1580,
+        400
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "7cae5a30-d142-526a-a1df-ba9aa57f9e64",
+      "name": "Reply: help",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        920,
+        600
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2026-10-21"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.requestBody) }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "5b6e573b-60a0-5bac-b494-bd0b46586fbc",
+      "name": "AI 1: Market map (Claude)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2020,
+        0
+      ],
+      "credentials": {
+        "anthropicApi": {
+          "id": "",
+          "name": "Anthropic account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reads the first AI answer, counts how often each skill appears\n// across the job postings (the \"market map\"), and builds the second AI request.\nconst cfg = $('Config & CV').first().json;\nconst prev = $('Collect & clean postings').first().json;\nconst resp = $input.first().json;\n\nfunction readClaude(r, label) {\n  if (r.type === 'error' || r.error) throw new Error(`${label}: API error ${JSON.stringify(r.error || r)}`);\n  if (r.stop_reason === 'refusal') throw new Error(`${label}: the model declined this request`);\n  if (r.stop_reason === 'max_tokens') throw new Error(`${label}: answer was cut off. Lower maxJobs/maxHackathons in Config & CV`);\n  const text = (r.content || []).filter(b => b.type === 'text').map(b => b.text).join('');\n  return JSON.parse(text.replace(/^```(?:json)?\\s*|\\s*```$/g, ''));\n}\n\nconst ai = readClaude(resp, 'Market map');\nconst byId = Object.fromEntries(prev.postings.map(p => [p.id, p]));\n// Alert emails can turn into several jobs, so every item gets a new unique id (o1, o2...).\nconst items = (ai.items || []).filter(x => byId[x.id]).map((x, i) => {\n  const src = byId[x.id];\n  const url = /^https?:\\/\\//.test(x.url || '') ? x.url : src.url;\n  return { ...src, ...x, url, postingId: x.id, id: 'o' + (i + 1), text: undefined };\n});\n\n// Count skills only over employment-type postings: that is \"the market\".\nconst MARKET = new Set(['job', 'remote_job', 'freelance']);\nconst marketItems = items.filter(x => MARKET.has(x.type));\nconst counter = {};\nfor (const it of marketItems) {\n  const unique = new Set((it.skills || []).map(s => s.trim()).filter(Boolean));\n  for (const s of unique) {\n    const key = s.toLowerCase();\n    counter[key] = counter[key] || { name: s, count: 0 };\n    counter[key].count++;\n  }\n}\nconst total = marketItems.length || 1;\nconst market = Object.values(counter)\n  .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))\n  .slice(0, 15)\n  .map(s => ({ ...s, share: Math.round((s.count / total) * 100) }));\n\n// --- Your past decisions (Notion opportunities you marked Applied / Interviewing / Skipped) ---\nconst plainText = (pr) => ((pr && (pr.title || pr.rich_text)) || []).map(t => t.plain_text).join('');\nlet decisions = [];\ntry {\n  for (const r of $('Get my past decisions').all().map(i => i.json).filter(j => j && !j.error)) {\n    for (const pg of (r.results || [])) {\n      const pr = pg.properties || {};\n      const status = pr.Status && pr.Status.select && pr.Status.select.name;\n      if (!status) continue;\n      decisions.push({\n        decision: status,\n        title: plainText(pr.Name),\n        type: (pr.Type && pr.Type.select && pr.Type.select.name) || '',\n        skills: plainText(pr.Skills),\n        location: plainText(pr.Location),\n        my_note: plainText(pr['My note']),\n      });\n    }\n  }\n} catch (e) { decisions = []; }\n\n// --- Second AI call: compare with the CV, pick gaps, plan learning, score opportunities ---\nconst system = `You are an honest, practical career coach for software developers.\nYou get: the candidate's CV, their target, the most requested skills in this week's job postings (with how many postings asked for each), and a list of opportunities (jobs, remote jobs, freelance gigs, hackathons, bootcamps).\n\nDo this:\n1. have: which of the market skills the CV clearly shows (use the exact market skill names).\n2. gaps: pick the 2 or 3 missing skills that would raise the candidate's fit the most. Weigh how often the market asks for it, how relevant it is to the target, and how quickly the candidate can learn it on top of what they already know (1 to 3 weeks). For each gap give:\n   - frequency: the market count you were given for it.\n   - why: 1 to 2 sentences, mention the numbers.\n   - topics: 3 to 5 study topics in learning order.\n   - resources: 2 or 3 free, well-known resources (official docs, official tutorials, freeCodeCamp, MDN, Coursera audit, YouTube channels of the tool's maintainers). Use only URLs you are sure exist; prefer the official docs homepage.\n   - mini_project: one portfolio project doable in a weekend that uses the new skill together with the candidate's existing stack.\n3. weekly_task: one concrete task for this week, 3 hours or less, that starts the first gap.\n4. opportunities: score EVERY opportunity id from 0 to 100 for how good a use of the candidate's time it is right now (skills overlap, seniority, location or remote, deadline not passed, and for hackathons and bootcamps how much it helps with the gaps). why: one short line.\n5. learned_preferences: if PAST DECISIONS are given, 1 to 3 sentences on the patterns you see in what the candidate applied to versus skipped (type, seniority, location, stack, their notes). If there are fewer than 3 decisions, return \"\".\n6. summary: 2 sentences on where the candidate stands this week.\n\nUsing PAST DECISIONS: Applied, Interviewing, Offer, Rejected and Ghosted all mean the candidate chose to go for it; Skipped means they didn't want it. Score new opportunities that resemble Applied ones higher and ones that resemble Skipped ones lower, and give the candidate's own notes the most weight. When a past decision changed a score, say so briefly in that opportunity's why.\nBe specific and do not flatter.`;\n\nconst user = [\n  `TARGET: ${cfg.target}`,\n  `CV:\\n${cfg.cv}`,\n  `MARKET SKILLS (from ${marketItems.length} postings): ${JSON.stringify(market.map(m => ({ skill: m.name, postings: m.count })))}`,\n  `OPPORTUNITIES: ${JSON.stringify(items.map(i => ({ id: i.id, type: i.type, title: i.title, org: i.org, location: i.location, seniority: i.seniority, deadline: i.deadline, skills: i.skills })))}`,\n  `PAST DECISIONS (most recent first): ${decisions.length ? JSON.stringify(decisions) : 'none yet'}`,\n  `TODAY: ${new Date().toISOString().slice(0, 10)}`,\n].join('\\n\\n');\n\nconst str = { type: 'string' };\nconst schema = {\n  type: 'object',\n  additionalProperties: false,\n  required: ['summary', 'learned_preferences', 'have', 'gaps', 'weekly_task', 'opportunities'],\n  properties: {\n    summary: str,\n    learned_preferences: str,\n    have: { type: 'array', items: str },\n    gaps: {\n      type: 'array',\n      items: {\n        type: 'object',\n        additionalProperties: false,\n        required: ['skill', 'frequency', 'why', 'topics', 'resources', 'mini_project'],\n        properties: {\n          skill: str,\n          frequency: { type: 'integer' },\n          why: str,\n          topics: { type: 'array', items: str },\n          resources: {\n            type: 'array',\n            items: { type: 'object', additionalProperties: false, required: ['title', 'url'], properties: { title: str, url: str } },\n          },\n          mini_project: str,\n        },\n      },\n    },\n    weekly_task: str,\n    opportunities: {\n      type: 'array',\n      items: {\n        type: 'object',\n        additionalProperties: false,\n        required: ['id', 'match', 'why'],\n        properties: { id: str, match: { type: 'integer' }, why: str },\n      },\n    },\n  },\n};\n\nreturn [{ json: {\n  items,\n  market,\n  marketPostings: marketItems.length,\n  decisionsUsed: decisions.length,\n  requestBody: {\n    model: cfg.model,\n    max_tokens: 16000,\n    system,\n    messages: [{ role: 'user', content: user }],\n    output_config: { format: { type: 'json_schema', schema } },\n  },\n} }];\n"
+      },
+      "id": "060dc0e8-9967-50d4-a00d-517137a5169c",
+      "name": "Build market map",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2026-10-21"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.requestBody) }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "51a5ebd5-7777-5b65-9549-0d9aee14d226",
+      "name": "AI 2: Skill analyzer (Claude)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2460,
+        0
+      ],
+      "credentials": {
+        "anthropicApi": {
+          "id": "",
+          "name": "Anthropic account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reads the second AI answer and joins it with the market map.\nconst prev = $('Build market map').first().json;\nconst resp = $input.first().json;\n\nfunction readClaude(r, label) {\n  if (r.type === 'error' || r.error) throw new Error(`${label}: API error ${JSON.stringify(r.error || r)}`);\n  if (r.stop_reason === 'refusal') throw new Error(`${label}: the model declined this request`);\n  if (r.stop_reason === 'max_tokens') throw new Error(`${label}: answer was cut off`);\n  const text = (r.content || []).filter(b => b.type === 'text').map(b => b.text).join('');\n  return JSON.parse(text.replace(/^```(?:json)?\\s*|\\s*```$/g, ''));\n}\n\nconst a = readClaude(resp, 'Skill analyzer');\nconst scores = Object.fromEntries((a.opportunities || []).map(o => [o.id, o]));\nconst opportunities = prev.items\n  .map(i => ({ ...i, match: scores[i.id] ? scores[i.id].match : 0, why: scores[i.id] ? scores[i.id].why : '' }))\n  .sort((x, y) => y.match - x.match);\n\nreturn [{ json: {\n  summary: a.summary,\n  learnedPreferences: a.learned_preferences || '',\n  decisionsUsed: prev.decisionsUsed || 0,\n  have: a.have || [],\n  gaps: (a.gaps || []).slice(0, 3),\n  weeklyTask: a.weekly_task,\n  market: prev.market,\n  marketPostings: prev.marketPostings,\n  opportunities,\n} }];\n"
+      },
+      "id": "383c6624-9f94-57cf-9650-09c407c7a6af",
+      "name": "Parse skill analysis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2680,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// One Notion row per market skill + per gap skill.\n// New skills are created; existing ones are updated without touching your Status.\nconst cfg = $('Config & CV').first().json;\nconst a = $('Parse skill analysis').first().json;\nconst today = new Date().toISOString().slice(0, 10);\n\nconst rt = (s) => ({ rich_text: s ? [{ text: { content: String(s).slice(0, 2000) } }] : [] });\nconst haveSet = new Set(a.have.map(s => s.toLowerCase()));\nconst gapByName = Object.fromEntries(a.gaps.map(g => [g.skill.toLowerCase(), g]));\nconst marketByName = Object.fromEntries(a.market.map(m => [m.name.toLowerCase(), m]));\n\nconst names = [...new Set([...a.market.map(m => m.name), ...a.gaps.map(g => g.skill)].map(n => n.toLowerCase()))];\n\nreturn names.map(key => {\n  const m = marketByName[key];\n  const g = gapByName[key];\n  const name = (m && m.name) || (g && g.skill);\n  const inCv = haveSet.has(key);\n\n  const props = {\n    Frequency: { number: m ? m.count : (g ? g.frequency : 0) },\n    'Market share %': { number: m ? m.share : null },\n    Focus: { checkbox: !!g },\n    'In my CV': { checkbox: inCv },\n    'Last seen': { date: { start: today } },\n  };\n  if (g) {\n    props.Why = rt(g.why);\n    props['Study plan'] = rt(g.topics.map((t, i) => `${i + 1}. ${t}`).join('\\n'));\n    props.Resources = rt(g.resources.map(r => `${r.title}: ${r.url}`).join('\\n'));\n    props['Mini project'] = rt(g.mini_project);\n  }\n\n  return { json: {\n    name,\n    findBody: { filter: { property: 'Name', title: { equals: name } }, page_size: 1 },\n    updateBody: { properties: props },\n    createBody: {\n      parent: { database_id: cfg.notion.skillsDb },\n      properties: {\n        Name: { title: [{ text: { content: name } }] },\n        Status: { select: { name: inCv ? 'Done' : 'To learn' } },\n        ...props,\n      },\n    },\n  } };\n});\n"
+      },
+      "id": "d13cb8f9-e5d0-5a36-b510-dae1cf034816",
+      "name": "Skill rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2900,
+        -380
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.notion.com/v1/databases/{{ $('Config & CV').first().json.notion.skillsDb }}/query",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.findBody) }}"
+      },
+      "id": "d88e0e81-3b4f-5584-896b-b01b6a8606f1",
+      "name": "Find skill",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3120,
+        -380
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.results && $json.results.length > 0 ? 0 : 1 }}"
+      },
+      "id": "f64664bf-3dd2-5f04-9e93-829bc66e6e6b",
+      "name": "Skill exists?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        3340,
+        -380
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.notion.com/v1/pages/{{ $json.results[0].id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Skill rows').item.json.updateBody) }}"
+      },
+      "id": "c27c7269-13b7-52aa-b0a1-4216ae9fd747",
+      "name": "Update skill",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3560,
+        -460
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/pages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Skill rows').item.json.createBody) }}"
+      },
+      "id": "73eeaf0e-4c89-5755-9c14-d001e3e37d88",
+      "name": "Create skill",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3560,
+        -300
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// One Notion row per opportunity worth your time (match >= minMatchToSave).\nconst cfg = $('Config & CV').first().json;\nconst a = $('Parse skill analysis').first().json;\nconst today = new Date().toISOString().slice(0, 10);\n\nconst TYPE = { job: 'Job', remote_job: 'Remote job', freelance: 'Freelance', hackathon: 'Hackathon', bootcamp: 'Bootcamp', other: 'Other' };\nconst rt = (s) => ({ rich_text: s ? [{ text: { content: String(s).slice(0, 2000) } }] : [] });\nconst isDate = (d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d || '');\n\nreturn a.opportunities\n  .filter(o => o.match >= cfg.minMatchToSave)\n  .map(o => {\n    const title = [o.title, o.org].filter(Boolean).join(' · ').slice(0, 200) || 'Untitled';\n    return { json: {\n      title,\n      findBody: o.url\n        ? { filter: { property: 'Link', url: { equals: o.url } }, page_size: 1 }\n        : { filter: { property: 'Name', title: { equals: title } }, page_size: 1 },\n      createBody: {\n        parent: { database_id: cfg.notion.opportunitiesDb },\n        properties: {\n          Name: { title: [{ text: { content: title } }] },\n          Type: { select: { name: TYPE[o.type] || 'Other' } },\n          Link: { url: o.url || null },\n          'Match %': { number: o.match },\n          Deadline: isDate(o.deadline) ? { date: { start: o.deadline } } : { date: null },\n          Why: rt(o.why),\n          Skills: rt((o.skills || []).join(', ')),\n          Location: rt(o.location),\n          Source: { select: { name: o.source || 'Other' } },\n          Status: { select: { name: 'New' } },\n          Found: { date: { start: today } },\n        },\n      },\n    } };\n  });\n"
+      },
+      "id": "6ebe1fb9-2ac4-58f0-8cba-327d78206de6",
+      "name": "Opportunity rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2900,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.notion.com/v1/databases/{{ $('Config & CV').first().json.notion.opportunitiesDb }}/query",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.findBody) }}"
+      },
+      "id": "c47b619e-c887-58a9-87eb-5fa4e11a5cd0",
+      "name": "Find opportunity",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3120,
+        -80
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.results && $json.results.length > 0 ? 1 : 0 }}"
+      },
+      "id": "a80ca715-52b4-5568-86e4-04ded7517207",
+      "name": "New opportunity?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        3340,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/pages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Opportunity rows').item.json.createBody) }}"
+      },
+      "id": "3f280412-ec97-5865-84b3-d3414417510e",
+      "name": "Create opportunity",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3560,
+        -80
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// The Telegram inbox items used in this run get Status = Processed.\nconst prev = $('Collect & clean postings').first().json;\nreturn prev.postings\n  .filter(p => p.pageId)\n  .map(p => ({ json: { pageId: p.pageId, body: { properties: { Status: { select: { name: 'Processed' } } } } } }));\n"
+      },
+      "id": "f729edbc-7c44-54ed-88e7-cceb03c48b72",
+      "name": "Inbox items used",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2900,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.notion.com/v1/pages/{{ $json.pageId }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}"
+      },
+      "id": "2e077f37-79fb-5e28-b2e1-e7888dda7dcd",
+      "name": "Mark inbox processed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3120,
+        180
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.notion.com/v1/databases/{{ $('Config & CV').first().json.notion.opportunitiesDb }}/query",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filter: { property: 'Status', select: { equals: 'Applied' } }, page_size: 100 }) }}"
+      },
+      "id": "10e6f74a-51c3-5aee-86f0-15e5c654ba20",
+      "name": "Get open applications",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2900,
+        640
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "",
+          "name": "Notion account"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Applications tracker housekeeping (Notion opportunities with Status = Applied):\n// - fills \"Applied on\" if you left it empty (uses the day you changed the row)\n// - marks the application \"Ghosted\" after ghostAfterDays with no reply\nconst cfg = $('Config & CV').first().json;\nconst limit = cfg.ghostAfterDays * 864e5;\nconst out = [];\nfor (const r of $input.all().map(i => i.json).filter(j => j && !j.error)) {\n  for (const pg of (r.results || [])) {\n    const pr = pg.properties || {};\n    const applied = pr['Applied on'] && pr['Applied on'].date && pr['Applied on'].date.start;\n    const last = pr['Last contact'] && pr['Last contact'].date && pr['Last contact'].date.start;\n    const props = {};\n    const appliedOn = applied || String(pg.last_edited_time || new Date().toISOString()).slice(0, 10);\n    if (!applied) props['Applied on'] = { date: { start: appliedOn } };\n    const since = last || appliedOn;\n    if (Date.now() - Date.parse(since) > limit) props.Status = { select: { name: 'Ghosted' } };\n    if (Object.keys(props).length) out.push({ json: { pageId: pg.id, body: { properties: props } } });\n  }\n}\nreturn out;\n"
+      },
+      "id": "7554d2cd-028f-57d2-b662-e3979493bf17",
+      "name": "Tracker: dates & ghosted",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3120,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.notion.com/v1/pages/{{ $json.pageId }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}"
+      },
+      "id": "abc3e752-953c-5a5f-b2d8-1568c007dc07",
+      "name": "Update application",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3340,
+        640
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds the weekly Telegram report (HTML formatting).\nconst cfg = $('Config & CV').first().json;\nconst a = $('Parse skill analysis').first().json;\nconst counts = $('Collect & clean postings').first().json.counts;\n\nconst esc = (s = '') => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst link = (title, url) => url ? `<a href=\"${esc(url)}\">${esc(title)}</a>` : esc(title);\nconst TYPE = { job: 'Job', remote_job: 'Remote', freelance: 'Freelance', hackathon: 'Hackathon', bootcamp: 'Bootcamp', other: 'Other' };\nconst today = new Date().toISOString().slice(0, 10);\n\nconst lines = [];\nlines.push('<b>🧠 Skill Analyzer: your weekly focus</b>');\nlines.push(`<i>${today} · ${a.marketPostings} job posts analyzed · ${counts.alerts || 0} alert emails · ${counts.hackathons} hackathons · ${counts.inbox} from your inbox</i>`);\nlines.push('');\n\nlines.push('<b>🔥 Top 3 hot skills this week</b>');\na.market.slice(0, 3).forEach((m, i) => {\n  const mark = a.have.map(h => h.toLowerCase()).includes(m.name.toLowerCase()) ? ' ✅ you have it' : '';\n  lines.push(`${i + 1}. <b>${esc(m.name)}</b>: in ${m.count} of ${a.marketPostings} posts (${m.share}%)${mark}`);\n});\nlines.push('');\n\nlines.push('<b>🎯 Your skills to learn</b>');\na.gaps.forEach((g, i) => {\n  lines.push(`<b>${i + 1}. ${esc(g.skill)}</b>: ${esc(g.why)}`);\n  lines.push(`📚 ${g.topics.map(esc).join(' → ')}`);\n  if (g.resources.length) lines.push(`🔗 ${g.resources.map(r => link(r.title, r.url)).join(' · ')}`);\n  lines.push(`🛠 Mini project: ${esc(g.mini_project)}`);\n  lines.push('');\n});\n\nlines.push('<b>✅ This week\\'s task</b>');\nlines.push(esc(a.weeklyTask));\nlines.push('');\n\nconst top = a.opportunities.filter(o => o.match >= cfg.minMatchToSave).slice(0, 6);\nif (top.length) {\n  lines.push('<b>🚀 Worth applying to</b>');\n  for (const o of top) {\n    const dl = o.deadline ? ` · ⏰ ${esc(o.deadline)}` : '';\n    lines.push(`• [${TYPE[o.type] || 'Other'}] ${link(o.title + (o.org ? ' · ' + o.org : ''), o.url)}: ${o.match}%${dl}`);\n    lines.push(`   <i>${esc(o.why)}</i>`);\n  }\n  lines.push('');\n}\n\nif (a.learnedPreferences) {\n  lines.push(`<b>🧭 What I learned from your choices</b> <i>(${a.decisionsUsed} decisions)</i>`);\n  lines.push(esc(a.learnedPreferences));\n  lines.push('');\n} else {\n  lines.push('<i>Tip: mark opportunities as Applied or Skipped in Notion (add a note on why) and my matches will learn from you.</i>');\n  lines.push('');\n}\n\nlines.push(`<i>${esc(a.summary)}</i>`);\n\n// Telegram allows 4096 characters. Every line is complete HTML, so cut whole lines.\nlet text = lines.join('\\n');\nwhile (text.length > 4000 && lines.length > 1) {\n  lines.splice(lines.length - 2, 1);\n  text = lines.join('\\n');\n}\nreturn [{ json: { text, chatId: cfg.telegramChatId } }];\n"
+      },
+      "id": "1e31ccad-a072-5d14-9eb4-cf39379baa19",
+      "name": "Build weekly report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2900,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "d88f2f54-4e25-575e-ab26-fc4fc4eb0bbd",
+      "name": "Send weekly report",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3120,
+        420
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every Sunday 09:00": {
+      "main": [
+        [
+          {
+            "node": "Config & CV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config & CV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config & CV": {
+      "main": [
+        [
+          {
+            "node": "Route message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route message": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "We Work Remotely RSS",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fetch page",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare inbox page",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply: help",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "We Work Remotely RSS": {
+      "main": [
+        [
+          {
+            "node": "Remote OK API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remote OK API": {
+      "main": [
+        [
+          {
+            "node": "Devpost hackathons",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Devpost hackathons": {
+      "main": [
+        [
+          {
+            "node": "Gmail job alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail job alerts": {
+      "main": [
+        [
+          {
+            "node": "Get Telegram inbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Telegram inbox": {
+      "main": [
+        [
+          {
+            "node": "Get my past decisions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get my past decisions": {
+      "main": [
+        [
+          {
+            "node": "Collect & clean postings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch page": {
+      "main": [
+        [
+          {
+            "node": "Prepare inbox page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare inbox page": {
+      "main": [
+        [
+          {
+            "node": "Save to Notion inbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Notion inbox": {
+      "main": [
+        [
+          {
+            "node": "Reply: saved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect & clean postings": {
+      "main": [
+        [
+          {
+            "node": "AI 1: Market map (Claude)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI 1: Market map (Claude)": {
+      "main": [
+        [
+          {
+            "node": "Build market map",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build market map": {
+      "main": [
+        [
+          {
+            "node": "AI 2: Skill analyzer (Claude)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI 2: Skill analyzer (Claude)": {
+      "main": [
+        [
+          {
+            "node": "Parse skill analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse skill analysis": {
+      "main": [
+        [
+          {
+            "node": "Skill rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Opportunity rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Inbox items used",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get open applications",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build weekly report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skill rows": {
+      "main": [
+        [
+          {
+            "node": "Find skill",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find skill": {
+      "main": [
+        [
+          {
+            "node": "Skill exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skill exists?": {
+      "main": [
+        [
+          {
+            "node": "Update skill",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create skill",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Opportunity rows": {
+      "main": [
+        [
+          {
+            "node": "Find opportunity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find opportunity": {
+      "main": [
+        [
+          {
+            "node": "New opportunity?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New opportunity?": {
+      "main": [
+        [
+          {
+            "node": "Create opportunity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Inbox items used": {
+      "main": [
+        [
+          {
+            "node": "Mark inbox processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get open applications": {
+      "main": [
+        [
+          {
+            "node": "Tracker: dates & ghosted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tracker: dates & ghosted": {
+      "main": [
+        [
+          {
+            "node": "Update application",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build weekly report": {
+      "main": [
+        [
+          {
+            "node": "Send weekly report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jerusalem"
+  },
+  "pinData": {},
+  "active": false
+}

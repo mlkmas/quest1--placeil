@@ -1,0 +1,19 @@
+# Runs n8n on your computer: http://localhost:5678
+# Start:  docker compose up -d      Stop:  docker compose down
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      - GENERIC_TIMEZONE=Asia/Jerusalem
+      - TZ=Asia/Jerusalem
+      # Telegram needs a public https address to reach n8n. Put your tunnel URL in a .env file:
+      #   WEBHOOK_URL=https://something.trycloudflare.com/
+      - WEBHOOK_URL=${WEBHOOK_URL:-http://localhost:5678/}
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+volumes:
+  n8n_data:
